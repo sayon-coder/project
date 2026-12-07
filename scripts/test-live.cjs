@@ -23,6 +23,7 @@ const compile = spawnSync('tsc', [
 
 if (compile.error) throw compile.error
 assert.equal(compile.status, 0, 'Live worker core TypeScript compilation failed')
+fs.writeFileSync(path.join(output, 'package.json'), '{"type":"commonjs"}\\n')
 
 const { CONTROL, createLiveSharedBuffer, initialiseLiveBuffer, readLiveSnapshot } = require(path.join(output, 'sharedLayout.js'))
 const corePath = path.join(output, 'workerCore.js')
