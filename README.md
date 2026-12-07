@@ -1,6 +1,6 @@
 # SYNC LAB — Process Synchronization Simulator
 
-A guided, visual simulator for the **Producer–Consumer / Bounded Buffer** problem. It is designed for an Operating Systems practical: start with the guided lesson, watch the race condition appear, apply synchronization, and use the live checks to explain why the protected version works.
+SYNC LAB has two execution environments for the **Producer–Consumer / Bounded Buffer** problem: a deterministic simulator for repeatable teaching and a Live Concurrency Lab that runs independent browser workers against shared memory.
 
 The first screen is deliberately beginner-friendly. Technical instrumentation is available through **Detailed view** when you are ready to inspect it.
 
@@ -13,7 +13,7 @@ The first screen is deliberately beginner-friendly. Technical instrumentation is
 - Why busy waiting and blocking are different.
 - How runtime invariants help identify an incorrect execution.
 
-The simulator does **not** create real operating-system threads. A browser runs the model as deterministic, instruction-by-instruction interleaving on a virtual clock. That makes the execution inspectable, repeatable and reversible.
+The deterministic simulator does not create real operating-system threads. It uses a virtual scheduler and recorded frames. The separate Live Concurrency Lab uses independent Web Workers, a SharedArrayBuffer and Atomics for actual concurrent worker execution inside the browser. Browser workers are not separate OS processes. The live mode requires cross-origin isolation.
 
 ## Quick start
 
@@ -120,3 +120,31 @@ npm test
 - The monitor is an educational model of a monitor lock and condition queues, not a production kernel implementation.
 - The payload checksum detects invalid or empty reads; it is not hardware memory protection.
 - The simulator demonstrates observed safety and waiting behaviour. It does not formally prove fairness or liveness for every possible scheduler.
+
+
+## Live Concurrency Lab
+
+Use the **Live Lab** button in the deterministic simulator to open the real worker execution environment.
+
+- Each producer and consumer is an independent browser Web Worker.
+- Workers access the same SharedArrayBuffer.
+- Test-and-Set uses Atomics.compareExchange.
+- Peterson's algorithm uses shared atomic flags and a turn variable and is limited to two workers.
+- Semaphore mode uses atomic empty/full permits and a blocking mutex.
+- Monitor mode uses a mutex plus sequence-based condition waits and notifications.
+- Pause is applied at safe points; Stop wakes waiting workers and waits for cleanup.
+- The dashboard reports live shared-memory counters, worker state, events and invariant checks.
+
+### Cross-origin isolation
+
+SharedArrayBuffer requires a cross-origin-isolated context. The Vite development and preview servers set COOP/COEP headers. The included vercel.json applies the same headers to Vercel deployments. If the browser reports that shared memory is unavailable, inspect the response headers and the browser's `crossOriginIsolated` value.
+
+### Live execution tests
+
+```bash
+npm run test:live
+```
+
+The live test harness runs the worker core using Node.js Worker Threads against the same shared-memory and atomic algorithms. It checks the four protected modes for mutual exclusion, buffer bounds, slot/ledger consistency, item integrity and clean worker shutdown. It also verifies that the deliberately unprotected stress scenario exposes a race-related invariant failure.
+
+The browser interface itself should still be tested in the target browser. Passing the Node worker tests does not prove that every browser/host configuration supports cross-origin isolation.
