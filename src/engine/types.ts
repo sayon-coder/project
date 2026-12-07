@@ -4,21 +4,8 @@ export type Need = 'space' | 'item' | 'mutex'
 export type ProcState = 'THINK' | 'ENTRY' | 'SPIN' | 'BLOCKED' | 'CRITICAL' | 'EXIT'
 
 export type EventKind =
-  | 'request'
-  | 'acquire'
-  | 'block'
-  | 'wake'
-  | 'spin'
-  | 'retry'
-  | 'enter'
-  | 'note'
-  | 'produce'
-  | 'consume'
-  | 'lost'
-  | 'corrupt'
-  | 'overflow'
-  | 'underflow'
-  | 'exit'
+  | 'request' | 'acquire' | 'block' | 'wake' | 'spin' | 'retry' | 'enter' | 'note'
+  | 'produce' | 'consume' | 'lost' | 'corrupt' | 'overflow' | 'underflow' | 'exit'
 
 export interface Config {
   mode: ModeId
@@ -49,6 +36,7 @@ export interface Proc {
   role: Role
   state: ProcState
   think: number
+  cycle: number
   needs: Need[]
   op: number
   local: number
@@ -64,7 +52,7 @@ export interface SyncCtx {
   cap: number
   procs: Proc[]
   readonly occupancy: number
-  now: number
+  readonly now: number
   log(proc: Proc | null, kind: EventKind, text: string): void
   wake(proc: Proc): void
 }

@@ -5,71 +5,59 @@ export interface GuideAction {
   reset?: boolean
   play?: boolean
   speed?: number
-  /** Position in the timeline as a ratio 0..1. */
+  /** Position in the timeline as a ratio from 0 to 1. */
   seek?: number
 }
 
 export interface GuideStep {
+  eyebrow: string
   title: string
   body: string
-  note?: string
+  why: string
   action?: GuideAction
-  /** Auto-advance after this many milliseconds. Omit to wait for the user. */
-  dwell?: number
 }
 
-/**
- * The guided demo. Each step can drive the simulator directly, so a first-time
- * user only has to press Next (or let auto-play advance) to see the whole story.
- */
+/** A manual, predictable lesson. It never changes steps without the user's input. */
 export const GUIDE_STEPS: GuideStep[] = [
   {
-    title: 'A shared shelf, four processes',
-    body:
-      'Producers P0 and P1 put items on a shelf. Consumers C0 and C1 take them off. One buffer, shared by everyone.',
-    note: 'Everyone starts in THINK. Press Next and the app will run the demo for you.',
-    action: { mode: 'none', reset: true, play: false },
+    eyebrow: 'Step 1 of 6 · Understand the idea',
+    title: 'One shared shelf. Many people using it.',
+    body: 'Producers add items to the buffer. Consumers take items away. The buffer is shared, so two processes must not change it at the same time.',
+    why: 'This shared area is called the critical section. Synchronization is the set of rules that protects it.',
+    action: { mode: 'none', reset: true, play: false, speed: 9 },
   },
   {
-    title: 'Run it with no protection',
-    body:
-      'The simulation is starting. Watch the four process lanes and the Verifier underneath them.',
-    note: 'Green means the system is correct. Red means something broke.',
-    action: { mode: 'none', reset: true, play: true, speed: 6 },
-    dwell: 6500,
+    eyebrow: 'Step 2 of 6 · See the problem',
+    title: 'Run the system with no protection.',
+    body: 'Watch the producers and consumers work without taking turns. The run is intentionally unsafe so that the race condition becomes visible.',
+    why: 'Look for two processes entering the shared area together, overwritten items, and the verifier changing to an issue state.',
+    action: { mode: 'none', reset: true, play: true, speed: 18 },
   },
   {
-    title: 'That red panel is the race condition',
-    body:
-      'Two producers wrote the same slot. Items were lost and consumers read bad data — because nothing stopped them entering the buffer together.',
-    note: 'Look at the Verifier: mutual exclusion, buffer bounds, integrity, ledger, lost items.',
+    eyebrow: 'Step 3 of 6 · Understand the fault',
+    title: 'The processes collided.',
+    body: 'More than one process can reach the shared buffer together. They can read the same position, overwrite an item, or make the item count incorrect.',
+    why: 'This is a race condition: the result depends on the order in which processes happen to run.',
     action: { mode: 'none', play: false, seek: 0.28 },
   },
   {
-    title: 'The same run, now protected',
-    body:
-      'Switching to a semaphore: one binary lock lets a single process in, and two counters track free slots and available items.',
-    note: 'Same seed, same workload — only the rule changes. That is the fair comparison.',
-    action: { mode: 'semaphore', reset: true, play: true, speed: 12 },
-    dwell: 7000,
+    eyebrow: 'Step 4 of 6 · Apply a solution',
+    title: 'Protect the buffer with a semaphore.',
+    body: 'A mutex lets only one process update the shared buffer at a time. Two counting semaphores track free spaces and available items.',
+    why: 'When a process cannot continue, it waits instead of repeatedly checking the lock.',
+    action: { mode: 'semaphore', reset: true, play: true, speed: 18 },
   },
   {
-    title: 'All five checks stay green',
-    body:
-      'Nobody collided. Processes that cannot enter are asleep in a BLOCKED queue instead of wasting CPU.',
-    note: 'This is mutual exclusion demonstrated by the system, not just claimed on a slide.',
+    eyebrow: 'Step 5 of 6 · Check the result',
+    title: 'The protected run stays consistent.',
+    body: 'The same seed and process setup are used. Now the synchronization rules prevent overlapping access and keep the buffer within its limits.',
+    why: 'The checks are evidence: one process at a time, valid buffer counts, intact items, a balanced ledger, and no overwritten items.',
     action: { mode: 'semaphore', play: false, seek: 0.5 },
   },
   {
-    title: 'Compare the other fixes',
-    body:
-      "Test-and-Set and Peterson's spin while they wait. Semaphore and Monitor sleep. Try keys 1–5 or the tabs above.",
-    note: "Peterson's is software-only and correct for exactly two processes, so its counts lock to 1 / 1.",
-  },
-  {
-    title: 'You are ready',
-    body:
-      'Drag the timeline at the bottom to replay any moment. Space runs, R resets, and Expert view shows the full event log and lock state.',
-    note: 'That is the whole demo — the race, the fix, and the proof.',
+    eyebrow: 'Step 6 of 6 · Explore independently',
+    title: 'Compare all five synchronization methods.',
+    body: 'Choose a method from the tabs above. Each method protects the shared buffer differently, and the live explanation tells you what to look for.',
+    why: 'Switch to Detailed view when you want to inspect lock ownership, counters, waiting queues, and the event trace.',
   },
 ]

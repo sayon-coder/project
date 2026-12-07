@@ -4,7 +4,10 @@ import App from './App'
 import './styles/tokens.css'
 import './styles/app.css'
 
-createRoot(document.getElementById('root')!).render(
+const root = document.getElementById('root')
+if (!root) throw new Error('Root element #root was not found.')
+
+createRoot(root).render(
   <StrictMode>
     <App />
   </StrictMode>,
