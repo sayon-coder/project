@@ -1,3 +1,4 @@
+import type { ChangeEvent } from 'react'
 import { MODE_ORDER, STRATEGY_META } from '../engine/strategies'
 import type { ModeId } from '../engine/types'
 
@@ -10,60 +11,37 @@ interface Props {
   onReset: () => void
   tick: number
   total: number
+  detailed: boolean
+  onDetailed: (value: boolean) => void
 }
 
-const pad = (n: number) => String(n).padStart(4, '0')
+const MODE_LABELS: Record<ModeId, string> = {
+  none: 'No protection', tas: 'Test-and-Set', peterson: "Peterson's", semaphore: 'Semaphore', monitor: 'Monitor',
+}
 
-export function TopBar({ mode, onMode, playing, onToggle, onStep, onReset, tick, total }: Props) {
+export function TopBar({ mode, onMode, playing, onToggle, onStep, onReset, tick, total, detailed, onDetailed }: Props) {
   return (
     <header className="topbar">
       <div className="brand">
-        <svg className="brand-mark" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-          <path d="M2 4.5h14M2 9h8M2 13.5h11" stroke="currentColor" strokeWidth="1.5" />
-          <rect x="12.5" y="7.5" width="3.5" height="3.5" fill="currentColor" />
-        </svg>
-        <div className="brand-text">
-          <span className="brand-name">SYNC</span>
-          <span className="brand-sub">process synchronization simulator</span>
-        </div>
+        <div className="brand-mark" aria-hidden="true">S</div>
+        <div className="brand-copy"><strong>SYNC LAB</strong><span>Process synchronization simulator</span></div>
       </div>
 
-      <nav className="modes" aria-label="Synchronization mode">
-        {MODE_ORDER.map((id, i) => (
-          <button
-            key={id}
-            type="button"
-            className={`mode-btn${mode === id ? ' active' : ''}`}
-            onClick={() => onMode(id)}
-            title={`${STRATEGY_META[id].description}  [${i + 1}]`}
-            aria-pressed={mode === id}
-          >
-            {STRATEGY_META[id].name}
+      <nav className="mode-tabs" aria-label="Choose a synchronization method">
+        {MODE_ORDER.map((id, index) => (
+          <button key={id} type="button" className={`mode-tab${mode === id ? ' active' : ''}`} onClick={() => onMode(id)} aria-pressed={mode === id} title={`${STRATEGY_META[id].description} Shortcut: ${index + 1}`}>
+            <span>{MODE_LABELS[id]}</span>
+            <small>{index === 0 ? 'Race condition' : STRATEGY_META[id].short}</small>
           </button>
         ))}
       </nav>
 
-      <div className="transport">
-        {playing && <span className="live-dot" aria-hidden="true" />}
-        <span className="clock" aria-label={`tick ${tick} of ${total}`}>
-          <span className="clock-label">t</span>
-          <span>{pad(tick)}</span>
-          <span className="clock-max">/ {total}</span>
-        </span>
-        <button
-          type="button"
-          className={`btn btn-primary${!playing && tick === 0 ? ' pulse' : ''}`}
-          onClick={onToggle}
-          title={playing ? 'Pause the simulation (Space)' : 'Start the simulation (Space)'}
-        >
-          {playing ? 'Pause' : 'Run'}
-        </button>
-        <button type="button" className="btn" onClick={onStep} title="Advance one tick  [→]">
-          Step
-        </button>
-        <button type="button" className="btn" onClick={onReset} title="Return to tick 0  [R]">
-          Reset
-        </button>
+      <div className="top-actions">
+        <span className="tick-counter">TICK <strong>{tick.toLocaleString()}</strong><i>/ {total.toLocaleString()}</i></span>
+        <button type="button" className="button button-primary run-button" onClick={onToggle}>{playing ? 'Pause' : 'Run'}</button>
+        <button type="button" className="icon-button" onClick={onStep} title="Advance one tick" aria-label="Step one tick">Step</button>
+        <button type="button" className="icon-button" onClick={onReset} title="Restart the simulation">Reset</button>
+        <label className="detail-toggle"><input type="checkbox" checked={detailed} onChange={(event: ChangeEvent<HTMLInputElement>) => onDetailed(event.target.checked)} /><span>Detailed view</span></label>
       </div>
     </header>
   )

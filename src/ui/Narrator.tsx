@@ -1,79 +1,65 @@
 import type { Frame, ModeId } from '../engine/types'
 
-interface Props {
-  frame: Frame
-  mode: ModeId
-}
-
+interface Props { frame: Frame; mode: ModeId }
 type Tone = 'plain' | 'good' | 'warn' | 'bad'
 
-const TIPS: Record<ModeId, string> = {
-  none: 'Watch the Verifier turn red — then switch to a protected mode.',
-  tas: 'Spinning processes stay in SPIN and burn CPU. That is busy waiting.',
-  peterson: "Watch flag[] and turn decide who enters. Only two processes are supported.",
-  semaphore: 'Processes that cannot enter sleep in BLOCKED instead of spinning.',
-  monitor: 'The owner releases the monitor while a condition waits.',
+const MODE_TIP: Record<ModeId, string> = {
+  none: 'No rule controls who enters. A collision is possible.',
+  tas: 'Only one process owns the lock; the others keep retrying.',
+  peterson: 'The two processes use flags and a turn variable to decide who enters.',
+  semaphore: 'Counters track spaces and items; blocked processes sleep until signalled.',
+  monitor: 'The monitor controls entry and wakes a process when its condition becomes true.',
 }
-
-const plural = (n: number) => (n === 1 ? '' : 's')
-const processWord = (n: number) => (n === 1 ? 'process' : 'processes')
-const names = (frame: Frame, states: string[]) =>
-  frame.procs
-    .filter((p) => states.includes(p.state))
-    .map((p) => p.name)
-    .join(', ')
 
 export function Narrator({ frame, mode }: Props) {
   const { procs, metrics, occupancy, capacity } = frame
   const critical = procs.filter((p) => p.state === 'CRITICAL')
   const blocked = procs.filter((p) => p.state === 'BLOCKED')
   const spinning = procs.filter((p) => p.state === 'SPIN')
-  const damaged = metrics.lost > 0 || metrics.corrupt > 0 || occupancy > capacity
+  const damaged = metrics.lost > 0 || metrics.corrupt > 0 || occupancy < 0 || occupancy > capacity
 
   let tone: Tone = 'plain'
-  let headline = 'The buffer is idle'
-  let detail = 'Producers are preparing items; consumers are waiting for something to take.'
+  let title = 'The processes are getting ready.'
+  let explanation = 'Producers prepare items. Consumers wait until an item is available.'
+  let observation = MODE_TIP[mode]
 
   if (mode === 'none' && damaged) {
     tone = 'bad'
-    headline = 'The race condition is damaging the buffer'
-    detail = `${metrics.lost} item${plural(metrics.lost)} overwritten and ${metrics.corrupt} bad read${plural(
-      metrics.corrupt,
-    )} so far. Nothing stops two processes entering at once.`
+    title = 'A race condition has damaged the run.'
+    explanation = `${metrics.lost} item(s) overwritten and ${metrics.corrupt} invalid read(s) have been recorded. Processes were allowed to change shared data without taking turns.`
+    observation = 'This is why the shared buffer needs a synchronization rule.'
   } else if (critical.length > 1) {
     tone = 'bad'
-    headline = `${critical.length} processes are inside the buffer together`
-    detail = `${names(frame, ['CRITICAL'])} should never be in the critical section at the same time.`
+    title = `${critical.length} processes entered the shared area together.`
+    explanation = `${critical.map((p) => p.name).join(' and ')} are both changing shared data. Only one process should be inside at a time.`
   } else if (blocked.length > 0) {
     tone = 'warn'
-    headline = `${blocked.length} ${processWord(blocked.length)} waiting asleep`
-    detail = `${names(frame, ['BLOCKED'])} will wake when a slot or the lock frees. Sleeping is cheaper than spinning.`
+    title = `${blocked.length} process(es) are waiting safely.`
+    explanation = `${blocked.map((p) => p.name).join(', ')} will continue when the needed item, free slot, or lock becomes available.`
+    observation = 'Blocking lets a process sleep instead of wasting CPU by checking continuously.'
   } else if (spinning.length > 0) {
     tone = 'warn'
-    headline = `${spinning.length} ${processWord(spinning.length)} spinning`
-    detail = `${names(frame, ['SPIN'])} keep retrying the lock, burning CPU. That is busy waiting.`
+    title = `${spinning.length} process(es) are repeatedly checking the lock.`
+    explanation = `${spinning.map((p) => p.name).join(', ')} cannot enter yet, so they keep trying. This is called busy waiting.`
+    observation = 'Watch the busy-check counters increase while a process spins.'
   } else if (critical.length === 1) {
     tone = 'good'
-    headline = `${critical[0].name} is inside the critical section`
-    detail = `${critical[0].activity}. Everyone else is waiting their turn.`
+    title = `${critical[0].name} is using the shared buffer.`
+    explanation = `${critical[0].activity}. The protection rule is controlling access while this operation completes.`
   } else if (occupancy > 0) {
-    tone = 'plain'
-    headline = `The buffer holds ${occupancy} of ${capacity} items`
-    detail = 'Processes are working normally. Watch for CRITICAL and BLOCKED states.'
+    title = `The buffer contains ${occupancy} of ${capacity} item(s).`
+    explanation = 'The producers and consumers are taking turns according to the selected synchronization method.'
   }
 
   return (
-    <section className="narrator" data-tone={tone}>
-      <span className="narrator-mark" aria-hidden="true" />
-      <div
-        className="narrator-copy"
-        key={`${headline}-${metrics.lost}-${metrics.corrupt}-${occupancy}`}
-      >
-        <div className="narrator-kicker">What is happening</div>
-        <p className="narrator-headline">{headline}</p>
-        <p className="narrator-detail">{detail}</p>
+    <section className="explanation-card" data-tone={tone} aria-live="polite">
+      <div className="explanation-icon" aria-hidden="true">{tone === 'bad' ? '!' : tone === 'good' ? '✓' : tone === 'warn' ? '…' : 'i'}</div>
+      <div className="explanation-main">
+        <span className="explanation-eyebrow">LIVE EXPLANATION · TICK {frame.t.toLocaleString()}</span>
+        <h2>{title}</h2>
+        <p>{explanation}</p>
+        <div className="explanation-observation"><strong>What to notice</strong><span>{observation}</span></div>
       </div>
-      <p className="narrator-tip">{TIPS[mode]}</p>
     </section>
   )
 }

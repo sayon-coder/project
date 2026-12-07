@@ -3,7 +3,7 @@ import { HORIZON, simulate } from './engine/simulator'
 import { MODE_ORDER, STRATEGY_META } from './engine/strategies'
 import type { ModeId } from './engine/types'
 import { TopBar } from './ui/TopBar'
-import { Guide, type Density } from './ui/Guide'
+import { Guide } from './ui/Guide'
 import { GUIDE_STEPS } from './ui/guideSteps'
 import { Narrator } from './ui/Narrator'
 import { ScenarioPanel } from './ui/ScenarioPanel'
@@ -20,21 +20,17 @@ export default function App() {
   const [producers, setProducers] = useState(2)
   const [consumers, setConsumers] = useState(2)
   const [seed, setSeed] = useState(47)
-
   const [playing, setPlaying] = useState(false)
-  const [speed, setSpeed] = useState(12)
+  const [speed, setSpeed] = useState(9)
   const [index, setIndex] = useState(0)
-
-  const [density, setDensity] = useState<Density>('simple')
+  const [detailed, setDetailed] = useState(false)
   const [guideOpen, setGuideOpen] = useState(true)
   const [guideStep, setGuideStep] = useState(0)
-  const [autoTour, setAutoTour] = useState(true)
 
   const timeline = useMemo(
     () => simulate({ mode, bufferSize, producers, consumers, seed, ticks: HORIZON }),
     [mode, bufferSize, producers, consumers, seed],
   )
-
   const frames = timeline.frames
   const last = frames.length - 1
   const safeIndex = Math.min(index, last)
@@ -50,32 +46,27 @@ export default function App() {
     if (!playing) return
     let raf = 0
     let previous = performance.now()
-    let acc = 0
-
+    let accumulator = 0
     const loop = (now: number) => {
-      const dt = Math.min(250, now - previous)
+      const elapsed = Math.min(250, now - previous)
       previous = now
-      acc += (dt / 1000) * speed
-      if (acc >= 1) {
-        const advance = Math.floor(acc)
-        acc -= advance
-        setIndex((i) => Math.min(i + advance, last))
+      accumulator += (elapsed / 1000) * speed
+      if (accumulator >= 1) {
+        const advance = Math.floor(accumulator)
+        accumulator -= advance
+        setIndex((current) => Math.min(current + advance, last))
       }
       raf = requestAnimationFrame(loop)
     }
-
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
   }, [playing, speed, last])
 
-  // Each guided step can drive the simulator directly.
+  // Each lesson step deliberately sets the exact mode and timeline position it explains.
   useEffect(() => {
     if (!guideOpen) return
-    const step = GUIDE_STEPS[guideStep]
-    const action = step?.action
+    const action = GUIDE_STEPS[guideStep]?.action
     if (!action) return
-
-    if (action.speed) setSpeed(action.speed)
     if (action.mode) {
       setMode(action.mode)
       if (action.mode === 'peterson') {
@@ -83,99 +74,107 @@ export default function App() {
         setConsumers(1)
       }
     }
+    if (action.speed !== undefined) setSpeed(action.speed)
     if (action.reset) setIndex(0)
-    if (action.seek !== undefined) setIndex(Math.floor((last - 1) * action.seek))
+    if (action.seek !== undefined) setIndex(Math.floor(last * action.seek))
     if (action.play !== undefined) setPlaying(action.play)
   }, [guideStep, guideOpen, last])
 
-  // Auto-play the demo steps, pausing on steps that need the user to read.
-  useEffect(() => {
-    if (!guideOpen || !autoTour) return
-    const step = GUIDE_STEPS[guideStep]
-    if (!step?.dwell) return
-    const id = window.setTimeout(() => {
-      setGuideStep((s) => (s < GUIDE_STEPS.length - 1 ? s + 1 : s))
-    }, step.dwell)
-    return () => window.clearTimeout(id)
-  }, [guideOpen, autoTour, guideStep])
+  function stopGuideAction() {
+    // Manual controls take priority over the current guided step.
+    setGuideOpen(false)
+  }
 
   function changeMode(next: ModeId) {
-    setAutoTour(false)
+    setPlaying(false)
     setMode(next)
     if (next === 'peterson') {
       setProducers(1)
       setConsumers(1)
     }
     setIndex(0)
+    stopGuideAction()
   }
 
   function toggle() {
-    setAutoTour(false)
     if (!playing && safeIndex >= last) setIndex(0)
     setPlaying((value) => !value)
+    stopGuideAction()
   }
 
   function step() {
-    setAutoTour(false)
     setPlaying(false)
-    setIndex((i) => Math.min(i + 1, last))
+    setIndex((current) => Math.min(current + 1, last))
+    stopGuideAction()
   }
 
   function reset() {
-    setAutoTour(false)
     setPlaying(false)
     setIndex(0)
+    stopGuideAction()
   }
 
   function seek(value: number) {
-    setAutoTour(false)
     setPlaying(false)
-    setIndex(Math.min(Math.max(0, value), last))
+    setIndex(Math.min(Math.max(0, Math.round(value)), last))
+    stopGuideAction()
   }
 
   function changeBuffer(value: number) {
-    setAutoTour(false)
+    setPlaying(false)
     setBufferSize(value)
     setIndex(0)
+    stopGuideAction()
   }
 
   function changeProducers(value: number) {
-    setAutoTour(false)
+    setPlaying(false)
     setProducers(value)
     setIndex(0)
+    stopGuideAction()
   }
 
   function changeConsumers(value: number) {
-    setAutoTour(false)
+    setPlaying(false)
     setConsumers(value)
     setIndex(0)
+    stopGuideAction()
   }
 
   function changeSeed(value: number) {
-    setAutoTour(false)
+    setPlaying(false)
     setSeed(Math.max(1, Math.min(9999, Math.round(value))))
     setIndex(0)
+    stopGuideAction()
   }
 
-  function startTour() {
+  function nextGuideStep() {
+    setGuideStep((current) => current < GUIDE_STEPS.length - 1 ? current + 1 : 0)
+  }
+
+  function previousGuideStep() {
+    setGuideStep((current) => Math.max(0, current - 1))
+  }
+
+  function startGuide() {
+    setPlaying(false)
     setGuideStep(0)
     setGuideOpen(true)
-    setAutoTour(true)
   }
 
-  function nextStep() {
-    setGuideStep((s) => (s < GUIDE_STEPS.length - 1 ? s + 1 : 0))
-  }
-
-  function prevStep() {
-    setGuideStep((s) => Math.max(0, s - 1))
+  function closeGuide() {
+    setPlaying(false)
+    setGuideOpen(false)
   }
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
       const tag = target?.tagName
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
+      const typing = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || target?.isContentEditable
+      const buttonFocused = Boolean(target?.closest('button'))
+      if (typing || (buttonFocused && (event.code === 'Space' || event.key === ' '))) return
+      if (event.repeat) return
 
       if (event.code === 'Space' || event.key === ' ') {
         event.preventDefault()
@@ -186,7 +185,8 @@ export default function App() {
       } else if (event.key === 'ArrowLeft') {
         event.preventDefault()
         setPlaying(false)
-        setIndex((i) => Math.max(0, i - 1))
+        setIndex((current) => Math.max(0, current - 1))
+        stopGuideAction()
       } else if (event.key.toLowerCase() === 'r') {
         reset()
       } else if (event.key >= '1' && event.key <= '5') {
@@ -194,13 +194,12 @@ export default function App() {
         if (next) changeMode(next)
       }
     }
-
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
   })
 
   return (
-    <div className="app" data-density={density}>
+    <div className={`app${detailed ? ' detailed' : ''}`}>
       <TopBar
         mode={mode}
         onMode={changeMode}
@@ -210,22 +209,20 @@ export default function App() {
         onReset={reset}
         tick={frame.t}
         total={frames.length}
+        detailed={detailed}
+        onDetailed={setDetailed}
       />
 
       <Guide
         open={guideOpen}
         step={guideStep}
-        auto={autoTour}
-        density={density}
-        onStart={startTour}
-        onClose={() => setGuideOpen(false)}
-        onNext={nextStep}
-        onPrev={prevStep}
-        onAuto={setAutoTour}
-        onDensity={setDensity}
+        onStart={startGuide}
+        onClose={closeGuide}
+        onNext={nextGuideStep}
+        onPrev={previousGuideStep}
       />
 
-      <div className={`workspace${density === 'simple' ? ' simple' : ''}`}>
+      <div className={`workspace${detailed ? ' expert' : ' simple'}`}>
         <ScenarioPanel
           meta={meta}
           bufferSize={bufferSize}
@@ -242,20 +239,14 @@ export default function App() {
 
         <main className="center">
           <Narrator frame={frame} mode={mode} />
-          <Verifier frame={frame} />
+          <Verifier frame={frame} detailed={detailed} />
           <Lanes procs={frame.procs} />
           <BufferView frame={frame} />
-          {density === 'expert' && <SyncState view={frame.sync} modeName={meta.name} />}
+          {detailed && <SyncState view={frame.sync} modeName={meta.name} />}
         </main>
 
-        {density === 'expert' && (
-          <TracePanel
-            events={timeline.events}
-            tick={frame.t}
-            procs={frame.procs}
-            seed={timeline.config.seed}
-            playing={playing}
-          />
+        {detailed && (
+          <TracePanel events={timeline.events} tick={frame.t} procs={frame.procs} seed={timeline.config.seed} playing={playing} />
         )}
       </div>
 
@@ -265,6 +256,7 @@ export default function App() {
         tick={frame.t}
         speed={speed}
         playing={playing}
+        detailed={detailed}
         onSeek={seek}
         onSpeed={setSpeed}
       />
