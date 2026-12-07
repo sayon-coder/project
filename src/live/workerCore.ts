@@ -49,6 +49,8 @@ export async function runLiveWorker(
     })
   }
 
+  let blockedLabel: string | null = null
+
   const timer = setInterval(report, 150)
   Atomics.add(control, CONTROL.ACTIVE_WORKERS, 1)
   post({ type: 'ready', workerId, name, role })
@@ -72,10 +74,12 @@ export async function runLiveWorker(
 
   const waitOn = (index: number, expected: number, label: string): void => {
     setState(label)
-    Atomics.add(control, CONTROL.BLOCKED, 1)
+    if (blockedLabel !== label) Atomics.add(control, CONTROL.BLOCKED, 1)
+    blockedLabel = label
     const started = performance.now()
-    Atomics.wait(control, index, expected, 100)
+    const result = Atomics.wait(control, index, expected, 100)
     state.waitMs += performance.now() - started
+    if (result !== 'timed-out') blockedLabel = null
   }
 
   const beginCritical = (): void => {
@@ -89,7 +93,7 @@ export async function runLiveWorker(
 
   const signal = (index: number): void => {
     Atomics.add(control, index, 1)
-    Atomics.notify(control, index)
+    Atomics.notify(control, index, 1)
   }
 
   const releaseTas = (): void => {
