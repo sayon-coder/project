@@ -259,7 +259,6 @@ export function LiveLab({ onBack }: Props) {
     { label: 'Ledger balance', ok: snapshot.produced - snapshot.consumed === snapshot.occupancy, detail: snapshot.produced + ' produced − ' + snapshot.consumed + ' consumed = ' + (snapshot.produced - snapshot.consumed) },
   ]
   const passedChecks = checks.filter((check) => check.ok).length
-  const isLive = runtime === 'running' || runtime === 'paused' || runtime === 'starting' || runtime === 'stopping'
 
   return (
     <main className="live-shell">
