@@ -7,8 +7,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "npm run test:engine",
-    "test:engine": "node scripts/test-engine.cjs"
+    "test": "npm run test:engine && npm run test:live",
+    "test:engine": "node scripts/test-engine.cjs",
+    "test:live": "node scripts/test-live.cjs"
   },
   "dependencies": {
     "react": "^19.1.1",

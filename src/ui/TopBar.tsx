@@ -13,13 +13,14 @@ interface Props {
   total: number
   detailed: boolean
   onDetailed: (value: boolean) => void
+  onLive: () => void
 }
 
 const MODE_LABELS: Record<ModeId, string> = {
   none: 'No protection', tas: 'Test-and-Set', peterson: "Peterson's", semaphore: 'Semaphore', monitor: 'Monitor',
 }
 
-export function TopBar({ mode, onMode, playing, onToggle, onStep, onReset, tick, total, detailed, onDetailed }: Props) {
+export function TopBar({ mode, onMode, playing, onToggle, onStep, onReset, tick, total, detailed, onDetailed, onLive }: Props) {
   return (
     <header className="topbar">
       <div className="brand">
@@ -41,6 +42,7 @@ export function TopBar({ mode, onMode, playing, onToggle, onStep, onReset, tick,
         <button type="button" className="button button-primary run-button" onClick={onToggle}>{playing ? 'Pause' : 'Run'}</button>
         <button type="button" className="icon-button" onClick={onStep} title="Advance one tick" aria-label="Step one tick">Step</button>
         <button type="button" className="icon-button" onClick={onReset} title="Restart the simulation">Reset</button>
+        <button type="button" className="button button-secondary live-launch" onClick={onLive}>Live Lab</button>
         <label className="detail-toggle"><input type="checkbox" checked={detailed} onChange={(event: ChangeEvent<HTMLInputElement>) => onDetailed(event.target.checked)} /><span>Detailed view</span></label>
       </div>
     </header>

@@ -13,6 +13,7 @@ import { SyncState } from './ui/SyncState'
 import { Verifier } from './ui/Verifier'
 import { TracePanel } from './ui/TracePanel'
 import { TransportBar } from './ui/TransportBar'
+import { LiveLab } from './ui/LiveLab'
 
 export default function App() {
   const [mode, setMode] = useState<ModeId>('none')
@@ -26,6 +27,7 @@ export default function App() {
   const [detailed, setDetailed] = useState(false)
   const [guideOpen, setGuideOpen] = useState(true)
   const [guideStep, setGuideStep] = useState(0)
+  const [liveLabOpen, setLiveLabOpen] = useState(false)
 
   const timeline = useMemo(
     () => simulate({ mode, bufferSize, producers, consumers, seed, ticks: HORIZON }),
@@ -198,6 +200,8 @@ export default function App() {
     return () => window.removeEventListener('keydown', handler)
   })
 
+  if (liveLabOpen) return <LiveLab onBack={() => setLiveLabOpen(false)} />
+
   return (
     <div className={`app${detailed ? ' detailed' : ''}`}>
       <TopBar
@@ -211,6 +215,7 @@ export default function App() {
         total={frames.length}
         detailed={detailed}
         onDetailed={setDetailed}
+        onLive={() => { setPlaying(false); setLiveLabOpen(true) }}
       />
 
       <Guide
