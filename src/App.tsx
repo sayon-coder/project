@@ -66,6 +66,7 @@ export default function App() {
   const [bufferSize, setBufferSize] = useState(8)
   const [producers, setProducers] = useState(2)
   const [consumers, setConsumers] = useState(2)
+  const [savedProcessCounts, setSavedProcessCounts] = useState({ producers: 2, consumers: 2 })
   const [seed, setSeed] = useState(47)
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(6)
@@ -130,8 +131,12 @@ export default function App() {
     setPlaying(false)
     setMode(next)
     if (next === 'peterson') {
+      setSavedProcessCounts({ producers, consumers })
       setProducers(1)
       setConsumers(1)
+    } else if (mode === 'peterson') {
+      setProducers(savedProcessCounts.producers)
+      setConsumers(savedProcessCounts.consumers)
     }
     setIndex(0)
   }
@@ -160,12 +165,14 @@ export default function App() {
   function changeProducers(value: number): void {
     setPlaying(false)
     setProducers(value)
+    setSavedProcessCounts((current) => ({ ...current, producers: value }))
     setIndex(0)
   }
 
   function changeConsumers(value: number): void {
     setPlaying(false)
     setConsumers(value)
+    setSavedProcessCounts((current) => ({ ...current, consumers: value }))
     setIndex(0)
   }
 
@@ -306,13 +313,13 @@ export default function App() {
 
             <div className={detailed ? 'new-workspace detailed-workspace' : 'new-workspace'}>
               <ScenarioPanel meta={meta} bufferSize={bufferSize} producers={producers} consumers={consumers} seed={seed} metrics={frame.metrics} locked={locked} onBufferSize={changeBuffer} onProducers={changeProducers} onConsumers={changeConsumers} onSeed={changeSeed} />
-              <main className="new-workspace-center">
+              <div className="new-workspace-center">
                 <Narrator frame={frame} mode={mode} />
                 <BufferView frame={frame} />
                 <Lanes procs={frame.procs} />
                 <Verifier frame={frame} detailed={detailed} />
                 {detailed && <SyncState view={frame.sync} modeName={meta.name} />}
-              </main>
+              </div>
               {detailed && <TracePanel events={timeline.events} tick={frame.t} procs={frame.procs} seed={timeline.config.seed} playing={playing} />}
             </div>
             <TransportBar index={safeIndex} total={frames.length} tick={frame.t} speed={speed} playing={playing} detailed={detailed} onSeek={(value) => { setPlaying(false); setIndex(value) }} onSpeed={setSpeed} />
