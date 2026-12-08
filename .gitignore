@@ -5,3 +5,5 @@ dist/
 .DS_Store
 preview.html
 __sync_preview.html
+.test-engine/
+.test-live/

@@ -1,60 +1,37 @@
 import type {
-  Gauge,
-  ModeId,
-  Need,
-  Proc,
-  QueueState,
-  Role,
-  Strategy,
-  StrategyMeta,
-  SyncCtx,
+  Gauge, ModeId, Need, Proc, QueueState, Strategy, StrategyMeta, SyncCtx,
 } from './types'
 
 export const MODE_ORDER: ModeId[] = ['none', 'tas', 'peterson', 'semaphore', 'monitor']
 
 export const STRATEGY_META: Record<ModeId, StrategyMeta> = {
   none: {
-    id: 'none',
-    name: 'Unprotected',
-    short: 'No lock',
-    description:
-      'Processes touch the buffer with no coordination at all. This is the bug before the fix: reproduce it here, then add protection.',
-    tags: ['no mutual exclusion', 'race prone'],
-    caveat: 'Lost items and checksum failures are the expected result.',
+    id: 'none', name: 'No protection', short: 'Race condition',
+    description: 'Everyone can touch the shared buffer at the same time. This intentionally unsafe mode makes the race condition visible.',
+    tags: ['no lock', 'race condition'],
+    caveat: 'Data loss and incorrect buffer counts are expected here.',
   },
   tas: {
-    id: 'tas',
-    name: 'Test-and-Set',
-    short: 'Spinlock',
-    description:
-      'One atomic testAndSet instruction guards the buffer. A process that loses the race keeps retrying until the lock falls free.',
-    tags: ['mutual exclusion', 'busy wait', 'spinlock'],
-    caveat: 'Spinning processes burn CPU the whole time they wait.',
+    id: 'tas', name: 'Test-and-Set', short: 'Spinlock',
+    description: 'An atomic lock allows one process into the shared area. Others repeatedly check whether the lock has been released.',
+    tags: ['mutual exclusion', 'busy waiting'],
+    caveat: 'Waiting processes keep using CPU while they retry the lock.',
   },
   peterson: {
-    id: 'peterson',
-    name: "Peterson's",
-    short: '2-process',
-    description:
-      'Software-only mutual exclusion: each process raises its flag, offers the turn to the other, then enters only if it was not deferred.',
-    tags: ['mutual exclusion', 'busy wait', '2 processes'],
-    caveat: 'Correct for exactly two processes. Producer and consumer counts are locked to 1.',
+    id: 'peterson', name: "Peterson's algorithm", short: 'Two processes',
+    description: 'Two processes announce that they want to enter and politely give the other process priority when both want in.',
+    tags: ['software lock', 'busy waiting'],
+    caveat: 'This classic algorithm is designed for exactly two processes; the simulator enforces one producer and one consumer.',
   },
   semaphore: {
-    id: 'semaphore',
-    name: 'Semaphore',
-    short: 'Counting',
-    description:
-      'Counting semaphores track free slots and available items; a binary semaphore protects the buffer itself. Waiting processes sleep instead of spinning.',
-    tags: ['mutual exclusion', 'blocking', 'counting'],
+    id: 'semaphore', name: 'Semaphore', short: 'Counting + mutex',
+    description: 'Counters track free spaces and available items. A mutex protects the buffer while a process updates it.',
+    tags: ['mutual exclusion', 'blocking'],
   },
   monitor: {
-    id: 'monitor',
-    name: 'Monitor',
-    short: 'Condvars',
-    description:
-      'A monitor owns the lock. Condition variables wait for space or items, releasing the monitor while they sleep and re-entering when signalled.',
-    tags: ['mutual exclusion', 'blocking', 'condition variables'],
+    id: 'monitor', name: 'Monitor', short: 'Condition variables',
+    description: 'A monitor manages entry to the shared area. A process waits on a condition when the buffer is full or empty.',
+    tags: ['mutual exclusion', 'condition variables'],
   },
 }
 
@@ -75,107 +52,73 @@ function toneFor(ok: boolean): Gauge['tone'] {
 
 export function createStrategy(mode: ModeId, cap: number): Strategy {
   switch (mode) {
-    case 'tas':
-      return testAndSet()
-    case 'peterson':
-      return peterson()
-    case 'semaphore':
-      return semaphore(cap)
-    case 'monitor':
-      return monitor()
-    case 'none':
-    default:
-      return unprotected()
+    case 'tas': return testAndSet()
+    case 'peterson': return peterson()
+    case 'semaphore': return semaphore(cap)
+    case 'monitor': return monitor()
+    case 'none': return unprotected()
+    default: return unprotected()
   }
 }
 
 function unprotected(): Strategy {
-  const meta = STRATEGY_META.none
   return {
-    meta,
+    meta: STRATEGY_META.none,
     needsFor: () => [],
     attempt: () => 'pass',
     enter: () => true,
     release: () => undefined,
     view: (ctx) => ({
       gauges: [
-        { label: 'mutual exclusion', value: 'NONE', tone: 'danger' },
-        {
-          label: 'occupancy',
-          value: `${ctx.occupancy} / ${ctx.cap}`,
-          hint: 'items in buffer',
-          tone: toneFor(ctx.occupancy >= 0 && ctx.occupancy <= ctx.cap),
-        },
-      ],
-      queues: [],
+        { label: 'Protection', value: 'OFF', tone: 'danger' },
+        { label: 'Buffer use', value: `${ctx.occupancy} / ${ctx.cap}`, hint: 'items currently counted', tone: toneFor(ctx.occupancy >= 0 && ctx.occupancy <= ctx.cap) },
+      ], queues: [],
     }),
   }
 }
 
 function testAndSet(): Strategy {
-  const meta = STRATEGY_META.tas
   let lock = false
-
   return {
-    meta,
-    needsFor: (role: Role) => (role === 'producer' ? ['space', 'mutex'] : ['item', 'mutex']),
+    meta: STRATEGY_META.tas,
+    needsFor: (role) => role === 'producer' ? ['space', 'mutex'] : ['item', 'mutex'],
     attempt(ctx, proc, need) {
       if (need === 'mutex') {
         if (lock) return 'spin'
         lock = true
-        ctx.log(proc, 'acquire', 'testAndSet(mutex) returned 0 — acquired')
+        ctx.log(proc, 'acquire', 'The atomic test-and-set operation acquired the lock.')
         return 'pass'
       }
       const available = need === 'space' ? ctx.occupancy < ctx.cap : ctx.occupancy > 0
       return available ? 'pass' : 'spin'
     },
     enter(ctx, proc) {
-      const stale =
-        proc.role === 'producer' ? ctx.occupancy >= ctx.cap : ctx.occupancy <= 0
-      if (!stale) return true
+      // Space/item can change while a process waits to acquire the mutex.
+      const becameUnavailable = proc.role === 'producer'
+        ? ctx.occupancy >= ctx.cap
+        : ctx.occupancy <= 0
+      if (!becameUnavailable) return true
       lock = false
-      ctx.log(
-        proc,
-        'retry',
-        proc.role === 'producer'
-          ? 'buffer filled after the lock was taken — backing off'
-          : 'buffer drained after the lock was taken — backing off',
-      )
+      ctx.log(proc, 'retry', 'The buffer condition changed before entry; the process will try again.')
       return false
     },
     release(ctx, proc) {
       lock = false
-      ctx.log(proc, 'exit', 'mutex released')
+      ctx.log(proc, 'exit', 'The lock was released.')
     },
     view: (ctx) => ({
       gauges: [
-        {
-          label: 'mutex',
-          value: lock ? 'LOCKED' : 'FREE',
-          hint: 'atomic test-and-set',
-          tone: lock ? 'accent' : 'plain',
-        },
-        {
-          label: 'occupancy',
-          value: `${ctx.occupancy} / ${ctx.cap}`,
-          hint: 'items in buffer',
-          tone: toneFor(ctx.occupancy >= 0 && ctx.occupancy <= ctx.cap),
-        },
-        {
-          label: 'spin cycles',
-          value: String(ctx.procs.reduce((sum, p) => sum + p.spins, 0)),
-          hint: 'retries while locked',
-          tone: 'warn',
-        },
-      ],
-      queues: [],
+        { label: 'Mutex', value: lock ? 'LOCKED' : 'FREE', hint: 'atomic lock', tone: lock ? 'accent' : 'plain' },
+        { label: 'Busy-wait cycles', value: String(ctx.procs.reduce((sum, p) => sum + p.spins, 0)), hint: 'repeated checks', tone: 'warn' },
+        { label: 'Buffer use', value: `${ctx.occupancy} / ${ctx.cap}`, tone: toneFor(ctx.occupancy >= 0 && ctx.occupancy <= ctx.cap) },
+      ], queues: [],
     }),
   }
 }
 
 function peterson(): Strategy {
-  const meta = STRATEGY_META.peterson
   const flags: Record<number, boolean> = {}
+  const initialized: Record<number, boolean> = {}
   let turn: number | null = null
   const wait = { space: [] as number[], item: [] as number[] }
 
@@ -190,58 +133,50 @@ function peterson(): Strategy {
   }
 
   return {
-    meta,
-    needsFor: (role) => (role === 'producer' ? ['space', 'mutex'] : ['item', 'mutex']),
+    meta: STRATEGY_META.peterson,
+    needsFor: (role) => role === 'producer' ? ['space', 'mutex'] : ['item', 'mutex'],
     attempt(ctx, proc, need) {
       if (need === 'mutex') {
         const partner = other(ctx, proc)
-        flags[proc.id] = true
-        turn = partner.id
+        // In Peterson's algorithm these writes happen once per entry attempt,
+        // not on every spin iteration. Rewriting `turn` while spinning breaks it.
+        if (!initialized[proc.id]) {
+          flags[proc.id] = true
+          turn = partner.id
+          initialized[proc.id] = true
+          ctx.log(proc, 'acquire', `${proc.name} raised its flag and gave the turn to ${partner.name}.`)
+        }
         if (flags[partner.id] && turn === partner.id) return 'spin'
-        ctx.log(proc, 'acquire', `flag[${proc.name}] raised, turn given to ${partner.name} — entered`)
         return 'pass'
       }
       if (need === 'space') {
         if (ctx.occupancy < ctx.cap) return 'pass'
-        wait.space.push(proc.id)
+        if (!wait.space.includes(proc.id)) wait.space.push(proc.id)
         return 'block'
       }
       if (ctx.occupancy > 0) return 'pass'
-      wait.item.push(proc.id)
+      if (!wait.item.includes(proc.id)) wait.item.push(proc.id)
       return 'block'
     },
     enter: () => true,
     release(ctx, proc) {
       flags[proc.id] = false
-      ctx.log(proc, 'exit', `flag[${proc.name}] lowered`)
+      initialized[proc.id] = false
+      ctx.log(proc, 'exit', `${proc.name} lowered its flag and left the critical section.`)
       wakeWait(ctx, proc.role === 'producer' ? 'item' : 'space')
     },
     view: (ctx) => {
       const gauges: Gauge[] = ctx.procs.map((p) => ({
-        label: `flag[${p.name}]`,
-        value: flags[p.id] ? 'true' : 'false',
-        hint: p.role === 'producer' ? 'wants in' : 'wants in',
-        tone: flags[p.id] ? 'accent' : 'plain',
+        label: `Flag ${p.name}`, value: flags[p.id] ? 'TRUE' : 'FALSE',
+        hint: 'wants to enter', tone: flags[p.id] ? 'accent' : 'plain',
       }))
-      gauges.push({
-        label: 'turn',
-        value: turn === null ? '—' : nameOf(ctx, turn),
-        hint: 'courtesy variable',
-        tone: 'plain',
-      })
-      return {
-        gauges,
-        queues: [
-          queueState(ctx, 'waiting for space', wait.space),
-          queueState(ctx, 'waiting for item', wait.item),
-        ],
-      }
+      gauges.push({ label: 'Turn', value: turn === null ? '—' : nameOf(ctx, turn), hint: 'who gets priority', tone: 'plain' })
+      return { gauges, queues: [queueState(ctx, 'Waiting for space', wait.space), queueState(ctx, 'Waiting for item', wait.item)] }
     },
   }
 }
 
 function semaphore(cap: number): Strategy {
-  const meta = STRATEGY_META.semaphore
   let mutex = false
   let spaces = cap
   let items = 0
@@ -255,33 +190,33 @@ function semaphore(cap: number): Strategy {
   }
 
   return {
-    meta,
-    needsFor: (role) => (role === 'producer' ? ['space', 'mutex'] : ['item', 'mutex']),
+    meta: STRATEGY_META.semaphore,
+    needsFor: (role) => role === 'producer' ? ['space', 'mutex'] : ['item', 'mutex'],
     attempt(ctx, proc, need) {
       if (need === 'space') {
         if (spaces === 0) {
-          wait.space.push(proc.id)
+          if (!wait.space.includes(proc.id)) wait.space.push(proc.id)
           return 'block'
         }
         spaces -= 1
-        ctx.log(proc, 'acquire', `wait(empty) → ${spaces} free slot${spaces === 1 ? '' : 's'} left`)
+        ctx.log(proc, 'acquire', `A free-slot token was reserved. ${spaces} free slot tokens remain.`)
         return 'pass'
       }
       if (need === 'item') {
         if (items === 0) {
-          wait.item.push(proc.id)
+          if (!wait.item.includes(proc.id)) wait.item.push(proc.id)
           return 'block'
         }
         items -= 1
-        ctx.log(proc, 'acquire', `wait(full) → ${items} item${items === 1 ? '' : 's'} available`)
+        ctx.log(proc, 'acquire', `An item token was reserved. ${items} item tokens remain.`)
         return 'pass'
       }
       if (mutex) {
-        wait.mutex.push(proc.id)
+        if (!wait.mutex.includes(proc.id)) wait.mutex.push(proc.id)
         return 'block'
       }
       mutex = true
-      ctx.log(proc, 'acquire', 'wait(mutex) → acquired')
+      ctx.log(proc, 'acquire', 'The mutex is now held by this process.')
       return 'pass'
     },
     enter: () => true,
@@ -290,53 +225,32 @@ function semaphore(cap: number): Strategy {
       wakeOne(ctx, 'mutex')
       if (proc.role === 'producer') {
         items += 1
-        ctx.log(proc, 'exit', `signal(full) → ${items} item${items === 1 ? '' : 's'} available`)
+        ctx.log(proc, 'exit', `One item token was published. ${items} item token(s) are available.`)
         wakeOne(ctx, 'item')
       } else {
         spaces += 1
-        ctx.log(proc, 'exit', `signal(empty) → ${spaces} free slot${spaces === 1 ? '' : 's'}`)
+        ctx.log(proc, 'exit', `One free-slot token was returned. ${spaces} free slot token(s) remain.`)
         wakeOne(ctx, 'space')
       }
     },
     view: (ctx) => ({
       gauges: [
-        {
-          label: 'empty',
-          value: String(spaces),
-          hint: 'free slot tokens',
-          tone: spaces === 0 ? 'warn' : 'good',
-        },
-        {
-          label: 'full',
-          value: String(items),
-          hint: 'item tokens',
-          tone: items === 0 ? 'warn' : 'good',
-        },
-        {
-          label: 'mutex',
-          value: mutex ? 'HELD' : 'FREE',
-          hint: 'binary semaphore',
-          tone: mutex ? 'accent' : 'plain',
-        },
+        { label: 'Empty', value: String(spaces), hint: 'free-slot tokens', tone: spaces === 0 ? 'warn' : 'good' },
+        { label: 'Full', value: String(items), hint: 'available-item tokens', tone: items === 0 ? 'warn' : 'good' },
+        { label: 'Mutex', value: mutex ? 'HELD' : 'FREE', hint: 'binary semaphore', tone: mutex ? 'accent' : 'plain' },
       ],
-      queues: [
-        queueState(ctx, 'blocked on empty', wait.space),
-        queueState(ctx, 'blocked on full', wait.item),
-        queueState(ctx, 'blocked on mutex', wait.mutex),
-      ],
+      queues: [queueState(ctx, 'Waiting for space', wait.space), queueState(ctx, 'Waiting for item', wait.item), queueState(ctx, 'Waiting for mutex', wait.mutex)],
     }),
   }
 }
 
 function monitor(): Strategy {
-  const meta = STRATEGY_META.monitor
   let owner: number | null = null
   const entry: number[] = []
   const cond = { space: [] as number[], item: [] as number[] }
 
-  const byId = (ctx: SyncCtx, id: number): Proc | undefined =>
-    ctx.procs.find((p) => p.id === id)
-
+  const byId = (ctx: SyncCtx, id: number): Proc | undefined => ctx.procs.find((p) => p.id === id)
+  const enqueue = (queue: number[], id: number) => { if (!queue.includes(id)) queue.push(id) }
   const admitOne = (ctx: SyncCtx): void => {
     const nextId = entry.shift()
     if (nextId === undefined) return
@@ -345,44 +259,40 @@ function monitor(): Strategy {
   }
 
   return {
-    meta,
+    meta: STRATEGY_META.monitor,
     needsFor: (role) => ['mutex', role === 'producer' ? 'space' : 'item'],
     attempt(ctx, proc, need) {
       if (need === 'mutex') {
         if (owner !== null && owner !== proc.id) {
-          entry.push(proc.id)
+          enqueue(entry, proc.id)
           return 'block'
         }
         owner = proc.id
         return 'pass'
       }
       if (owner !== proc.id) {
-        entry.push(proc.id)
+        enqueue(entry, proc.id)
         return 'block'
       }
       const unavailable = need === 'space' ? ctx.occupancy >= ctx.cap : ctx.occupancy <= 0
       if (!unavailable) return 'pass'
       owner = null
-      cond[need].push(proc.id)
-      ctx.log(
-        proc,
-        'block',
-        need === 'space' ? 'wait(notFull) — monitor released' : 'wait(notEmpty) — monitor released',
-      )
+      enqueue(cond[need], proc.id)
+      ctx.log(proc, 'block', need === 'space' ? 'The buffer is full. The process waits on notFull and releases the monitor.' : 'The buffer is empty. The process waits on notEmpty and releases the monitor.')
       admitOne(ctx)
       return 'block'
     },
     enter: () => true,
     release(ctx, proc) {
       owner = null
-      ctx.log(proc, 'exit', 'leaves monitor')
+      ctx.log(proc, 'exit', 'The process released the monitor.')
       const key = proc.role === 'producer' ? 'item' : 'space'
       const waiterId = cond[key].shift()
       if (waiterId !== undefined) {
         const waiter = byId(ctx, waiterId)
         if (waiter) {
-          waiter.needs = ['mutex', key === 'item' ? 'item' : 'space']
-          ctx.log(waiter, 'wake', `signal(${key === 'item' ? 'notEmpty' : 'notFull'}) — re-entering monitor`)
+          waiter.needs = ['mutex', key]
+          ctx.log(waiter, 'wake', `A signal was sent to the ${key === 'item' ? 'notEmpty' : 'notFull'} condition.`)
           ctx.wake(waiter)
         }
       }
@@ -390,24 +300,10 @@ function monitor(): Strategy {
     },
     view: (ctx) => ({
       gauges: [
-        {
-          label: 'monitor owner',
-          value: owner === null ? 'FREE' : nameOf(ctx, owner),
-          hint: 'implicit lock',
-          tone: owner === null ? 'plain' : 'accent',
-        },
-        {
-          label: 'occupancy',
-          value: `${ctx.occupancy} / ${ctx.cap}`,
-          hint: 'items in buffer',
-          tone: toneFor(ctx.occupancy >= 0 && ctx.occupancy <= ctx.cap),
-        },
+        { label: 'Monitor owner', value: owner === null ? 'FREE' : nameOf(ctx, owner), hint: 'implicit lock', tone: owner === null ? 'plain' : 'accent' },
+        { label: 'Buffer use', value: `${ctx.occupancy} / ${ctx.cap}`, hint: 'items counted', tone: toneFor(ctx.occupancy >= 0 && ctx.occupancy <= ctx.cap) },
       ],
-      queues: [
-        queueState(ctx, 'entering monitor', entry),
-        queueState(ctx, 'not full', cond.space),
-        queueState(ctx, 'not empty', cond.item),
-      ],
+      queues: [queueState(ctx, 'Entering monitor', entry), queueState(ctx, 'Not full', cond.space), queueState(ctx, 'Not empty', cond.item)],
     }),
   }
 }

@@ -1,178 +1,55 @@
+import type { ChangeEvent } from 'react'
 import type { Metrics, StrategyMeta } from '../engine/types'
 import { SectionHead } from './SectionHead'
 
 interface StepperProps {
-  value: number
-  min: number
-  max: number
-  onChange: (v: number) => void
-  disabled?: boolean
-  label: string
+  value: number; min: number; max: number; onChange: (value: number) => void; disabled?: boolean; label: string
 }
 
 function Stepper({ value, min, max, onChange, disabled, label }: StepperProps) {
   return (
     <div className={`stepper${disabled ? ' locked' : ''}`} role="group" aria-label={label}>
-      <button
-        type="button"
-        onClick={() => onChange(Math.max(min, value - 1))}
-        disabled={disabled || value <= min}
-        aria-label={`decrease ${label}`}
-      >
-        −
-      </button>
-      <span className="stepper-val">{value}</span>
-      <button
-        type="button"
-        onClick={() => onChange(Math.min(max, value + 1))}
-        disabled={disabled || value >= max}
-        aria-label={`increase ${label}`}
-      >
-        +
-      </button>
+      <button type="button" onClick={() => onChange(Math.max(min, value - 1))} disabled={disabled || value <= min} aria-label={`Decrease ${label}`}>−</button>
+      <strong>{value}</strong>
+      <button type="button" onClick={() => onChange(Math.min(max, value + 1))} disabled={disabled || value >= max} aria-label={`Increase ${label}`}>+</button>
     </div>
   )
 }
 
 interface Props {
-  meta: StrategyMeta
-  bufferSize: number
-  producers: number
-  consumers: number
-  seed: number
-  metrics: Metrics
-  locked: boolean
-  onBufferSize: (v: number) => void
-  onProducers: (v: number) => void
-  onConsumers: (v: number) => void
-  onSeed: (v: number) => void
+  meta: StrategyMeta; bufferSize: number; producers: number; consumers: number; seed: number; metrics: Metrics; locked: boolean
+  onBufferSize: (value: number) => void; onProducers: (value: number) => void; onConsumers: (value: number) => void; onSeed: (value: number) => void
 }
 
-export function ScenarioPanel({
-  meta,
-  bufferSize,
-  producers,
-  consumers,
-  seed,
-  metrics,
-  locked,
-  onBufferSize,
-  onProducers,
-  onConsumers,
-  onSeed,
-}: Props) {
+export function ScenarioPanel({ meta, bufferSize, producers, consumers, seed, metrics, locked, onBufferSize, onProducers, onConsumers, onSeed }: Props) {
   return (
     <aside className="sidebar">
       <section className="side-section">
-        <SectionHead
-          title="Scenario"
-          note="bounded buffer"
-          caption="The workload and the random seed that drives it."
-        />
-
-        <div className="field-row">
-          <span className="field-label">Buffer slots</span>
-          <Stepper label="buffer slots" value={bufferSize} min={4} max={12} onChange={onBufferSize} />
-        </div>
-        <div className="field-row">
-          <span className="field-label">Producers</span>
-          <Stepper
-            label="producers"
-            value={producers}
-            min={1}
-            max={3}
-            onChange={onProducers}
-            disabled={locked}
-          />
-        </div>
-        <div className="field-row">
-          <span className="field-label">Consumers</span>
-          <Stepper
-            label="consumers"
-            value={consumers}
-            min={1}
-            max={3}
-            onChange={onConsumers}
-            disabled={locked}
-          />
-        </div>
-        <div className="field-row">
-          <span className="field-label">Seed</span>
-          <div className="seed-row">
-            <input
-              className="seed-input"
-              type="number"
-              min={1}
-              max={9999}
-              value={seed}
-              onChange={(e) => {
-                const next = Number.parseInt(e.target.value, 10)
-                if (!Number.isNaN(next)) onSeed(next)
-              }}
-              aria-label="random seed"
-            />
-            <button
-              type="button"
-              className="ghost-btn"
-              onClick={() => onSeed(1 + Math.floor(Math.random() * 9998))}
-              title="New seed, new interleaving"
-            >
-              new
-            </button>
-          </div>
-        </div>
+        <SectionHead title="Experiment setup" note="Change the scenario" />
+        <p className="side-intro">Choose how many processes share the buffer. You can change these settings and replay the experiment.</p>
+        <div className="field-row"><div><span className="field-label">Buffer capacity</span><small>Number of item slots</small></div><Stepper label="buffer capacity" value={bufferSize} min={4} max={12} onChange={onBufferSize} /></div>
+        <div className="field-row"><div><span className="field-label">Producers</span><small>Processes that add items</small></div><Stepper label="producers" value={producers} min={1} max={3} onChange={onProducers} disabled={locked} /></div>
+        <div className="field-row"><div><span className="field-label">Consumers</span><small>Processes that take items</small></div><Stepper label="consumers" value={consumers} min={1} max={3} onChange={onConsumers} disabled={locked} /></div>
+        <div className="field-row seed-field"><div><span className="field-label">Scenario seed</span><small>Same seed makes runs reproducible</small></div><div className="seed-row"><input type="number" min={1} max={9999} value={seed} onChange={(event: ChangeEvent<HTMLInputElement>) => { const value = Number.parseInt(event.target.value, 10); if (!Number.isNaN(value)) onSeed(value) }} aria-label="Scenario seed" /><button type="button" className="button button-quiet" onClick={() => onSeed(1 + Math.floor(Math.random() * 9998))}>New seed</button></div></div>
+        {locked && <p className="field-hint">Peterson's algorithm supports exactly two processes, so this setup is fixed at one producer and one consumer.</p>}
       </section>
 
-      <section className="side-section">
-        <SectionHead title="Protection" note={meta.short} />
-        <div className="strategy-card">
-          <div className="strategy-name">{meta.name}</div>
-          <p className="strategy-desc">{meta.description}</p>
-          {meta.caveat && <p className="strategy-caveat">{meta.caveat}</p>}
-          <div className="tags">
-            {meta.tags.map((tag) => (
-              <span className="tag" key={tag}>
-                {tag}
-              </span>
-            ))}
-          </div>
-        </div>
+      <section className="side-section strategy-section">
+        <SectionHead title="Selected method" note={meta.short} />
+        <h3>{meta.name}</h3>
+        <p className="strategy-desc">{meta.description}</p>
+        {meta.caveat && <p className="strategy-caveat">{meta.caveat}</p>}
       </section>
 
-      <section className="side-section">
-        <SectionHead title="Run metrics" note="cumulative" caption="Counters since tick 0. Red means something went wrong." />
-        <dl className="metrics-list">
-          <div className="metric-row">
-            <dt className="metric-label">produced</dt>
-            <dd className="metric-val">{metrics.produced}</dd>
-          </div>
-          <div className="metric-row">
-            <dt className="metric-label">consumed</dt>
-            <dd className="metric-val">{metrics.consumed}</dd>
-          </div>
-          <div className="metric-row">
-            <dt className="metric-label">lost items</dt>
-            <dd className={`metric-val${metrics.lost > 0 ? ' danger' : ''}`}>{metrics.lost}</dd>
-          </div>
-          <div className="metric-row">
-            <dt className="metric-label">corrupt reads</dt>
-            <dd className={`metric-val${metrics.corrupt > 0 ? ' danger' : ''}`}>{metrics.corrupt}</dd>
-          </div>
-          <div className="metric-row">
-            <dt className="metric-label">spin ticks</dt>
-            <dd className={`metric-val${metrics.spinTicks > 0 ? ' warn' : ''}`}>
-              {metrics.spinTicks}
-            </dd>
-          </div>
-          <div className="metric-row">
-            <dt className="metric-label">wait ticks</dt>
-            <dd className="metric-val">{metrics.waitTicks}</dd>
-          </div>
-          <div className="metric-row">
-            <dt className="metric-label">longest wait</dt>
-            <dd className="metric-val">{metrics.maxWait}</dd>
-          </div>
-        </dl>
+      <section className="side-section score-section">
+        <SectionHead title="Run summary" note="Since restart" />
+        <div className="score-grid">
+          <div><strong>{metrics.produced}</strong><span>Items added</span></div>
+          <div><strong>{metrics.consumed}</strong><span>Items taken</span></div>
+          <div className={metrics.lost ? 'bad' : ''}><strong>{metrics.lost}</strong><span>Items lost</span></div>
+          <div className={metrics.corrupt ? 'bad' : ''}><strong>{metrics.corrupt}</strong><span>Invalid reads</span></div>
+        </div>
+        <details className="more-metrics"><summary>More performance metrics</summary><div><span>Busy-wait checks <strong>{metrics.spinTicks.toLocaleString()}</strong></span><span>Total waiting time <strong>{metrics.waitTicks.toLocaleString()}</strong></span><span>Longest wait <strong>{metrics.maxWait.toLocaleString()}</strong></span></div></details>
       </section>
     </aside>
   )
