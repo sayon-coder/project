@@ -68,7 +68,7 @@ The test command runs the deterministic engine suite and the live worker-core su
 
 - The **Experiment** and **Compare** destinations use a deterministic single-threaded virtual scheduler. They model interleaved process operations and record replayable frames; they do not create OS threads.
 - The **Live workers** destination uses concurrent Web Workers and shared memory in the browser. A Web Worker is not a separate OS process.
-- Live shared memory requires the correct COOP and COEP response headers. The browser must report `window.crossOriginIsolated === true`.
+- Live shared memory requires the correct COOP and COEP response headers. The Vite/Vercel host sends COOP, COEP and `Permissions-Policy: cross-origin-isolated=(self)`. The browser must report `window.crossOriginIsolated === true`.
 - Deterministic metrics such as ticks, spins and virtual waiting time must not be described as CPU time or OS context switches.
 - Passing selected automated tests is evidence for the tested workloads, not a formal proof of fairness, liveness or correctness for every possible execution.
 

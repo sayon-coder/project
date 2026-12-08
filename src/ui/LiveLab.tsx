@@ -162,8 +162,33 @@ export function LiveLab({ onBack }: Props) {
     setWorkers([])
     setSnapshot({ ...EMPTY_SNAPSHOT, capacity, slots: Array.from({ length: capacity }, () => ({ value: 0, ownerId: 0 })) })
 
-    if (typeof SharedArrayBuffer === 'undefined' || !window.crossOriginIsolated) {
-      setError('Shared memory is unavailable. Run the app with the configured cross-origin isolation headers, then reload the page.')
+    const sharedArrayBufferAvailable = typeof SharedArrayBuffer !== 'undefined'
+    const crossOriginIsolated = window.crossOriginIsolated
+    const secureContext = window.isSecureContext
+    const policyDocument = document as Document & {
+      permissionsPolicy?: { allowsFeature?: (feature: string) => boolean }
+      featurePolicy?: { allowsFeature?: (feature: string) => boolean }
+    }
+    const policyAllowsIsolation =
+      policyDocument.permissionsPolicy?.allowsFeature?.('cross-origin-isolated') ??
+      policyDocument.featurePolicy?.allowsFeature?.('cross-origin-isolated')
+
+    if (!secureContext) {
+      setError('The Live Lab needs a secure browser context. Use http://localhost:5173 or an HTTPS deployment.')
+      return
+    }
+
+    if (!crossOriginIsolated || !sharedArrayBufferAvailable) {
+      const policyStatus = policyAllowsIsolation === undefined
+        ? 'not exposed by this browser'
+        : policyAllowsIsolation ? 'allowed' : 'blocked'
+      setError(
+        'The browser has not enabled shared memory. The page must receive COOP: same-origin, COEP: require-corp, and Permissions-Policy: cross-origin-isolated=(self). ' +
+        'Reload after restarting Vite. Diagnostics: secure context=' + secureContext +
+        ', cross-origin isolated=' + crossOriginIsolated +
+        ', SharedArrayBuffer=' + sharedArrayBufferAvailable +
+        ', cross-origin-isolated policy=' + policyStatus + '.',
+      )
       return
     }
 

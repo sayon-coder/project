@@ -74,7 +74,7 @@ The live runtime is implemented in `src/live`.
 
 The main thread creates a SharedArrayBuffer and dedicated Workers. Each worker receives a reference to the shared memory and its process configuration. Workers coordinate through Atomics and report telemetry/events to the UI.
 
-The browser page must be cross-origin isolated before SharedArrayBuffer is available. The development/preview and Vercel response headers are configured in the repository. The browser-side requirement should still be checked on the actual host.
+The browser page must be cross-origin isolated before SharedArrayBuffer is available. The development/preview and Vercel response headers set COOP, COEP and `Permissions-Policy: cross-origin-isolated=(self)`. The browser-side requirement should still be checked on the actual host.
 
 Browser Web Workers are concurrent execution agents. They are not separate OS processes, and this project does not currently invoke native Windows or Linux synchronization APIs.
 

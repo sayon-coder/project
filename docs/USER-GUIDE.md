@@ -97,6 +97,7 @@ If shared memory is unavailable, first inspect the document request in Developer
 ```http
 Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Embedder-Policy: require-corp
+Permissions-Policy: cross-origin-isolated=(self)
 ```
 
 Do not disable browser security features to work around this requirement.
